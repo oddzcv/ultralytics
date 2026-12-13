@@ -52,6 +52,7 @@ from .block import (
     ImagePoolingAttn,
     MaxSigmoidAttnBlock,
     Proto,
+    Proto26P2,
     RepC3,
     RepNCSPELAN4,
     RepVGGDW,
@@ -75,6 +76,7 @@ from .conv import (
     RepConv,
     SpatialAttention,
 )
+from .dysample import DySample
 from .head import (
     OBB,
     OBB26,
@@ -87,6 +89,7 @@ from .head import (
     RTDETRDecoder,
     Segment,
     Segment26,
+    Segment26P2,
     SemanticSegment,
     WorldDetect,
     YOLOEDetect,
@@ -154,6 +157,7 @@ __all__ = (
     "DeformableTransformerDecoderLayer",
     "Depth",
     "Detect",
+    "DySample",
     "Focus",
     "GhostBottleneck",
     "GhostConv",
@@ -170,6 +174,7 @@ __all__ = (
     "Pose",
     "Pose26",
     "Proto",
+    "Proto26P2",
     "RTDETRDecoder",
     "RepC3",
     "RepConv",
@@ -179,6 +184,7 @@ __all__ = (
     "SCDown",
     "Segment",
     "Segment26",
+    "Segment26P2",
     "SemanticSegment",
     "SpatialAttention",
     "TorchVision",

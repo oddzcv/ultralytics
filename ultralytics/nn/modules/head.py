@@ -15,7 +15,7 @@ from ultralytics.utils import LOGGER
 from ultralytics.utils.tal import dist2bbox, dist2rbox, make_anchors
 from ultralytics.utils.torch_utils import TORCH_1_11, fuse_conv_and_bn, smart_inference_mode
 
-from .block import DFL, SAVPE, BNContrastiveHead, ContrastiveHead, Proto, Proto26, RealNVP, Residual, SwiGLUFFN
+from .block import DFL, SAVPE, BNContrastiveHead, ContrastiveHead, Proto, Proto26, Proto26P2, RealNVP, Residual, SwiGLUFFN
 from .conv import Conv, DWConv
 from .transformer import MLP, DeformableTransformerDecoder, DeformableTransformerDecoderLayer
 from .utils import bias_init_with_prob
@@ -459,6 +459,41 @@ class Segment26(Segment):
         super().fuse()
         if hasattr(self.proto, "fuse"):
             self.proto.fuse()
+
+
+class Segment26P2(Segment26):
+    """YOLO26 Segment26 head using Proto26P2 (`P2` skip + `DySample`), while keeping box/cls/coef heads on P3-P5."""
+
+    def __init__(
+        self,
+        nc: int = 80,
+        nm: int = 32,
+        npr: int = 256,
+        reg_max: int = 16,
+        end2end: bool = False,
+        ch: list[int] | tuple[int, ...] = (),
+    ):
+        """Initialize detection/coef heads on `[P3, P4, P5]` and `Proto26P2` on `[P2, P3, P4, P5]`."""
+        assert len(ch) == 4, f"Segment26P2 expects 4 feature channels [P2, P3, P4, P5], got {len(ch)}"
+        super().__init__(nc, nm, npr, reg_max, end2end, ch[1:])
+        self.proto = Proto26P2(ch[0], ch[1:], self.npr, self.nm, nc)
+
+    def forward(self, x: list[torch.Tensor]) -> tuple | list[torch.Tensor] | dict[str, torch.Tensor]:
+        """Run detection/coef heads on `[P3, P4, P5]` and `Proto26P2` on `[P2, P3, P4, P5]`."""
+        outputs = Detect.forward(self, x[1:])
+        preds = outputs[1] if isinstance(outputs, tuple) else outputs
+        proto = self.proto(x)
+        if isinstance(preds, dict):
+            if "one2one" in preds:
+                preds["one2many"]["proto"] = proto
+                preds["one2one"]["proto"] = (
+                    tuple(p.detach() for p in proto) if isinstance(proto, tuple) else proto.detach()
+                )
+            else:
+                preds["proto"] = proto
+        if self.training:
+            return preds
+        return (outputs, proto) if self.export else ((outputs[0], proto), preds)
 
 
 class OBB(Detect):

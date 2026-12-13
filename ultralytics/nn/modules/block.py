@@ -12,6 +12,7 @@ from torch import nn
 from ultralytics.utils.torch_utils import fuse_conv_and_bn
 
 from .conv import Conv, DWConv, GhostConv, LightConv, RepConv, autopad
+from .dysample import DySample
 from .transformer import TransformerBlock
 
 __all__ = (
@@ -2050,6 +2051,33 @@ class Proto26(Proto):
     def fuse(self):
         """Fuse the model for inference by removing the semantic segmentation head."""
         self.semseg = None
+
+
+class Proto26P2(Proto26):
+    """Modified Proto26 replacing ConvTranspose with DySample and fusing a P2 skip connection via Conv 1x1."""
+
+    def __init__(self, c_p2: int, ch: tuple = (), c_: int = 256, c2: int = 32, nc: int = 80):
+        """Initialize Proto26P2 with P2 skip channels and neck channels `[P3, P4, P5]`."""
+        super().__init__(ch, c_, c2, nc)
+        self.upsample = DySample(c_, scale=2, groups=4, dyscope=True)
+        self.p2_conv = Conv(c_p2, c_, k=1)
+
+    def forward(
+        self, x: list[torch.Tensor], return_semantic: bool = True
+    ) -> torch.Tensor | tuple[torch.Tensor, torch.Tensor]:
+        """Fuse `[P2, P3, P4, P5]`, upsample F3 with DySample, add Conv1x1(P2), and produce 32 prototype masks."""
+        p2, x_neck = x[0], x[1:]
+        feat = x_neck[0]
+        for i, f in enumerate(self.feat_refine):
+            up_feat = f(x_neck[i + 1])
+            up_feat = F.interpolate(up_feat, scale_factor=2 ** (i + 1), mode="nearest")
+            feat = feat + up_feat
+        f3 = self.cv1(self.feat_fuse(feat))
+        fused = self.upsample(f3) + self.p2_conv(p2)
+        p = self.cv3(self.cv2(fused))
+        if self.training and return_semantic:
+            return (p, self.semseg(feat))
+        return p
 
 
 class RealNVP(nn.Module):
